@@ -1,0 +1,73 @@
+# Jetson Orin (JetPack 6.1 / L4T R36.4) image for the Autonomous perception stack.
+# Mirrors the host: CUDA 12.6, TensorRT 10.3, ROS 2 Humble, ZED SDK 5.6, torch 2.5 (NVIDIA), torchvision 0.20.
+FROM nvcr.io/nvidia/l4t-jetpack:r36.4.0
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+    PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    APP_DIR=/app
+
+# ---- base tools ----
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl wget gnupg2 lsb-release ca-certificates software-properties-common \
+        python3-pip python3-dev git zstd less udev sudo apt-transport-https \
+        libjpeg-dev zlib1g-dev libpng-dev ninja-build \
+        libgl1 libglib2.0-0 x11-apps \
+    && (apt-get install -y --no-install-recommends python3-libnvinfer || true) \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- ROS 2 Humble (ros-base + rviz2) ----
+RUN curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu jammy main" > /etc/apt/sources.list.d/ros2.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+        ros-humble-ros-base ros-humble-rviz2 ros-humble-tf2-ros ros-humble-tf2-ros-py \
+        ros-humble-nav-msgs ros-humble-visualization-msgs ros-humble-launch-ros \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- cuSPARSELt (needed by NVIDIA's torch 2.5 wheel) ----
+RUN cd /tmp && wget -q https://developer.download.nvidia.com/compute/cusparselt/redist/libcusparse_lt/linux-aarch64/libcusparse_lt-linux-aarch64-0.7.1.0-archive.tar.xz \
+    && tar xf libcusparse_lt-*.tar.xz \
+    && cp -a libcusparse_lt-*/lib/* /usr/lib/aarch64-linux-gnu/ \
+    && cp -a libcusparse_lt-*/include/* /usr/include/ \
+    && rm -rf /tmp/libcusparse_lt-* && ldconfig
+
+# ---- Python deps: numpy, torch (NVIDIA JP6.1 wheel), torchvision 0.20 (built from source) ----
+RUN python3 -m pip install --upgrade "pip<25" setuptools wheel \
+    && python3 -m pip install numpy==1.26.4 \
+    && python3 -m pip install https://developer.download.nvidia.com/compute/redist/jp/v61/pytorch/torch-2.5.0a0+872d972e41.nv24.08.17622132-cp310-cp310-linux_aarch64.whl
+
+# Runtime libs the NVIDIA torch wheel links against (libopenblas.so.0 etc.)
+RUN apt-get update && apt-get install -y --no-install-recommends libopenblas-dev libopenmpi-dev libomp-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -c "import torch; print('torch', torch.__version__)"
+
+RUN git clone --depth 1 -b v0.20.0 https://github.com/pytorch/vision /tmp/vision \
+    && cd /tmp/vision \
+    && FORCE_CUDA=1 TORCH_CUDA_ARCH_LIST="8.7" MAX_JOBS=4 BUILD_VERSION=0.20.0 \
+       python3 -m pip install --no-build-isolation --no-deps . \
+    && rm -rf /tmp/vision
+
+RUN python3 -m pip install ultralytics==8.4.231 \
+    && python3 -m pip install numpy==1.26.4
+
+# ---- ZED SDK 5.6 (with Python API pyzed) ----
+RUN echo "# R36 (release), REVISION: 4.0" > /etc/nv_tegra_release \
+    && apt-get update && apt-get install -y --no-install-recommends file \
+    && wget -q -O /tmp/zed.run https://download.stereolabs.com/zedsdk/5.6/l4t36.4/jetsons \
+    && chmod +x /tmp/zed.run \
+    && /tmp/zed.run silent skip_tools skip_drivers \
+    && rm -f /tmp/zed.run \
+    && (python3 -c "import pyzed.sl" || (cd /usr/local/zed && python3 get_python_api.py)) \
+    && python3 -m pip install numpy==1.26.4 \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- app ----
+WORKDIR /app
+COPY models/ /app/models/
+COPY scripts/ /app/scripts/
+COPY rviz/ /app/rviz/
+COPY docker/ /app/docker/
+RUN chmod +x /app/docker/entrypoint.sh \
+    && echo "source /opt/ros/humble/setup.bash" >> /root/.bashrc
+
+ENTRYPOINT ["/app/docker/entrypoint.sh"]

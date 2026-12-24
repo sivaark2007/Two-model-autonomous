@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vehicle decisions</title>
+<style>
+  body{margin:0;background:#111;color:#eee;font:15px system-ui,sans-serif}
+  main{display:flex;flex-wrap:wrap;gap:12px;padding:12px}
+  .cam{flex:2 1 560px}.cam img{width:100%;display:block;background:#000;min-height:240px}
+  .side{flex:1 1 340px;display:flex;flex-direction:column;gap:10px}
+  .box{background:#1c1c1c;border-radius:8px;padding:12px}
+  #banner{text-align:center;background:#8b1e1e}
+  #level{font-size:40px;font-weight:700}#speed{font-size:28px}#reason{font-size:18px}
+  #steer{font-size:28px;font-weight:700}
+  #advice{background:#1d7a3a}#adv{font-size:30px;font-weight:700;line-height:1.2}#advice.stale{background:#555}#advice small{color:#ddd}
+  #arrow{display:inline-block;font-size:44px;transition:transform .15s}
+  small{color:#aaa}
+  table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px;border-bottom:1px solid #333}
+  tr.in td{color:#ffd166;font-weight:600}
+  .bad{color:#ff6b6b}
+  #mapbox{margin-top:12px;background:#1c1c1c;border-radius:8px;padding:8px}
+  #map{width:100%;display:block;cursor:crosshair;background:#222}
+  .navrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  button,select{font:inherit;padding:6px 14px;border-radius:6px;border:0;background:#333;color:#eee;cursor:pointer}
+  #go{background:#1d7a3a}#stop{background:#8b1e1e}
+  #turn{font-size:30px;font-weight:700}#togo{font-size:18px}
+  #loc{font-weight:700;padding:2px 8px;border-radius:4px}
+  #n2state{font-weight:700;padding:2px 8px;border-radius:4px;background:#555}
+  #nav2card div{margin-top:6px}#nav2card b.v{font-size:20px}
+</style>
+<main>
+  <div class="cam"><img id="cam" src="/stream.mjpg" alt="live camera" onerror="setTimeout(()=>{this.src='/stream.mjpg?'+Date.now()},2000)">
+    <div id="mapbox" hidden>
+      <div class="navrow">Position: <span id="loc">-</span>
+        <span>Destination:</span><select id="dest"><option value="">-</option></select>
+        <button id="go">GO</button><button id="stop">STOP</button>
+        <small>click a road on the map to choose any point | blue = Nav2 global path, yellow dot = controller look-ahead</small></div>
+      <canvas id="map"></canvas>
+    </div>
+  </div>
+  <div class="side">
+    <div class="box" id="advice"><div id="adv">CONNECTING</div><small id="advmeta"></small>
+      <button id="voice" style="float:right">voice off</button></div>
+    <div class="box" id="banner"><div id="level">CONNECTING</div><div id="speed"></div><div id="reason"></div></div>
+    <div class="box" id="nav2card" hidden><b>Nav2 decides</b> <span id="n2state">-</span> <small id="n2reason"></small>
+      <div><small>Global planner (<span id="n2pname"></span>)</small><br><b class="v" id="n2path">-</b></div>
+      <div><small>Controller (<span id="n2cname"></span>)</small><br><b class="v" id="n2cmd">-</b><br><small id="n2look"></small></div></div>
+    <div class="box" id="navcard" hidden><div id="turn">-</div><div id="togo"></div><small id="naverr" class="bad"></small></div>
+    <div class="box"><span id="arrow">&#8593;</span> <span id="steer">-</span><br><small id="why"></small></div>
+    <div class="box"><b>Road ahead:</b> <span id="road">-</span></div>
+    <div class="box"><table><thead><tr><th>Object</th><th>Distance</th><th>Where</th><th>Motion</th><th>Meets us</th></tr></thead>
+      <tbody id="objects"></tbody></table></div>
+    <div class="box" id="notes" hidden></div>
+    <div class="box"><small id="health"></small></div>
+  </div>
+</main>
+<script>
+const COLOURS = {"GO":"#1d7a3a","SLOW":"#b36b00","STOP":"#8b1e1e","EMERGENCY STOP":"#e00000"};
+const $ = id => document.getElementById(id);
+const N2_COLOURS = {"DRIVE":"#1d7a3a","SLOWING":"#b36b00","IDLE":"#555","ARRIVED":"#1e6fff"};
+let N2 = null;
+function showNav2(n){
+  N2 = n;
+  $("nav2card").hidden = !n;
+  if (!n) return;
+  $("n2state").textContent = n.state; $("n2state").style.background = N2_COLOURS[n.state] || "#8b1e1e";
+  $("n2reason").textContent = n.reason;
+  $("n2pname").textContent = n.planner; $("n2cname").textContent = n.controller;
+  $("n2path").textContent = n.path_m == null ? "no path yet" : "path " + n.path_m.toFixed(0) + " m to " + (n.leg || "the goal")
+    + (n.path_age == null ? "" : ", planned " + n.path_age.toFixed(0) + " s ago");
+  $("n2cmd").textContent = "speed " + n.v.toFixed(2) + " m/s, steering "
+    + (n.steer_deg == null ? "-" : Math.abs(n.steer_deg).toFixed(0) + "° " + (Math.abs(n.steer_deg) < 1 ? "" : n.steer_deg > 0 ? "left" : "right"));
+  $("n2look").textContent = "yaw rate " + n.w.toFixed(2) + " rad/s | look-ahead " + (n.lookahead ? n.lookahead[2].toFixed(1) + " m" : "-")
+    + " | passed on to the safety gate: " + n.v_out.toFixed(2) + " m/s" + (n.cap == null ? "" : " (capped at " + n.cap + ")");
+}
+function show(d){
+  showNav2(d.nav2);
+  $("banner").style.background = COLOURS[d.level] || "#8b1e1e";
+  $("level").textContent = d.level;
+  $("speed").textContent = d.speed.toFixed(1) + " m/s (" + (d.speed*3.6).toFixed(1) + " km/h)";
+  $("reason").textContent = d.reason;
+  $("steer").textContent = d.steer.text;
+  $("why").textContent = d.steer.why;
+  $("arrow").style.transform = "rotate(" + (-d.steer.deg) + "deg)";
+  $("road").textContent = d.road;
+  const body = $("objects");
+  body.replaceChildren(...d.objects.map(o => {
+    const tr = document.createElement("tr");
+    if (o.in_path) tr.className = "in";
+    for (const t of [o.cls, o.dist.toFixed(1) + " m", o.where, o.moving, o.ttc == null ? "-" : o.ttc + " s"]){
+      const td = document.createElement("td"); td.textContent = t; tr.appendChild(td);
+    }
+    return tr;
+  }));
+  if (!d.objects.length) body.innerHTML = "<tr><td colspan=5>no objects</td></tr>";
+  $("notes").hidden = !d.notes.length;
+  $("notes").textContent = d.notes.join(" | ");
+  const h = d.health, late = h.picture_age_ms == null || h.picture_age_ms > 500;
+  $("health").className = late ? "bad" : "";
+  $("health").textContent = "camera " + h.fps + " fps | picture age " + (h.picture_age_ms ?? "-") + " ms | lane confidence "
+    + (h.lane_conf ?? "-") + " | depth quality " + (h.depth_quality == null ? "-" : h.depth_quality.toFixed(2));
+}
+// ------------------------------------------------------------------ live state: pushed by the server (/events)
+const ADV_COLOURS = {"GO":"#1d7a3a","SLOW":"#b36b00","STOP":"#8b1e1e"};
+let lastMsg = 0, lastAge = null, lastAdv = null, voiceOn = false, spoken = "", tSpoke = 0;
+function showAdvice(a){
+  lastAdv = a;
+  $("adv").textContent = a.text + "  |  " + a.speed.toFixed(1) + " m/s (" + (a.speed * 3.6).toFixed(1) + " km/h)";
+  $("advice").style.background = ADV_COLOURS[a.action] || "#555";
+}
+function speak(a){
+  if (!voiceOn || !window.speechSynthesis) return;
+  const key = a.action + "|" + a.steer_word, now = performance.now();
+  if (key === spoken || (a.action !== "STOP" && now - tSpoke < 2000)) return;
+  spoken = key; tSpoke = now;
+  if (a.action === "STOP") speechSynthesis.cancel();
+  speechSynthesis.speak(new SpeechSynthesisUtterance(a.text.replace(/\(perception only\)/, "")));
+}
+$("voice").onclick = () => { voiceOn = !voiceOn; $("voice").textContent = voiceOn ? "voice on" : "voice off"; if (voiceOn) speak({action:"GO", steer_word:"", text:"voice on"}); };
+// the age shown is the age of the oldest input when the server sent it plus the time since it arrived here
+setInterval(() => {
+  const late = performance.now() - lastMsg;
+  if (!lastMsg || late > 600) {                      // nothing from the server: whatever is on the page is old
+    $("advice").className = "box stale"; $("advice").style.background = "#555";
+    $("adv").textContent = "NO DATA - do not trust this page";
+    $("advmeta").textContent = lastMsg ? "last update " + (late / 1000).toFixed(1) + " s ago" : "waiting for the server";
+    return;
+  }
+  const age = lastAge == null ? null : lastAge + late, bad = age == null || age > 500;
+  $("advice").className = bad ? "box stale" : "box";
+  if (bad) { $("advice").style.background = "#555"; $("adv").textContent = "STALE: " + (lastAdv ? lastAdv.text : ""); }
+  else if (lastAdv) $("advice").style.background = ADV_COLOURS[lastAdv.action] || "#555";
+  $("advmeta").textContent = "data " + (age == null ? "-" : Math.round(age) + " ms old") + " | " + (lastAdv ? lastAdv.source + (lastAdv.note ? ": " + lastAdv.note : "") : "");
+}, 100);
+function connect(){
+  const es = new EventSource("/events");     // reconnects by itself when the server restarts
+  es.onmessage = e => {
+    const d = JSON.parse(e.data);
+    lastMsg = performance.now(); lastAge = d.advice.age_ms;
+    show(d); showAdvice(d.advice); speak(d.advice);
+  };
+}
+connect();
+
+// ------------------------------------------------------------------ map and navigation
+const LOC_COLOURS = {"LOCALIZED":"#1d7a3a","WEAK":"#b36b00","JUMP":"#b36b00","NOT LOCALIZED":"#8b1e1e"};
+let MAP = null, IMG = new Image(), NAV = null, SCALE = 1;
+const cv = $("map"), cx = cv.getContext("2d");
+function px(x, y){ const m = MAP.map; return [(x - m.origin[0]) / m.resolution * SCALE, (m.height - (y - m.origin[1]) / m.resolution) * SCALE]; }
+function toMap(u, v){ const m = MAP.map; return [u / SCALE * m.resolution + m.origin[0], (m.height - v / SCALE) * m.resolution + m.origin[1]]; }
+function post(path, body){ return fetch(path, {method:"POST", body: body || ""}); }
+async function loadMap(){
+  try {
+    MAP = await (await fetch("/map.json", {cache:"no-store"})).json();
+    if (!MAP.map) return setTimeout(loadMap, 3000);
+    if (!MAP.graph) { setTimeout(loadMap, 2000); }        // navigator not started yet: roads come later
+    IMG.src = "/map.png";
+    $("mapbox").hidden = false;
+    const sel = $("dest");
+    if (MAP.graph && sel.options.length <= 1)
+      for (const n of Object.keys(MAP.graph.nodes)) sel.add(new Option(n, n));
+  } catch (e) { setTimeout(loadMap, 3000); }
+}
+function drawLine(pts, colour, width){
+  if (!pts || pts.length < 2) return;
+  cx.strokeStyle = colour; cx.lineWidth = width; cx.beginPath();
+  pts.forEach((p, i) => { const [u, v] = px(p[0], p[1]); i ? cx.lineTo(u, v) : cx.moveTo(u, v); });
+  cx.stroke();
+}
+function draw(){
+  if (!MAP || !MAP.map || !IMG.complete || !IMG.naturalWidth) return;
+  const w = cv.clientWidth; SCALE = w / MAP.map.width;
+  cv.width = w; cv.height = MAP.map.height * SCALE;
+  cx.drawImage(IMG, 0, 0, cv.width, cv.height);
+  if (MAP.graph) {
+    for (const r of MAP.graph.roads) drawLine(r.points, "#9ab", 2);
+    cx.font = "bold 16px sans-serif";
+    for (const [n, p] of Object.entries(MAP.graph.nodes)) {
+      const [u, v] = px(p[0], p[1]);
+      cx.fillStyle = "#d22"; cx.beginPath(); cx.arc(u, v, 7, 0, 7); cx.fill();
+      cx.fillText(n, u + 9, v - 6);
+    }
+  }
+  const route = NAV && NAV.route;
+  if (route && route.points && route.points.length) {
+    drawLine(route.points, "#1e6fff", 5);
+    const e = route.points[route.points.length - 1], [u, v] = px(e[0], e[1]);
+    cx.fillStyle = "#1e6fff"; cx.fillRect(u - 6, v - 6, 12, 12);
+  }
+  if (N2 && N2.lookahead) {                              // the point Nav2's controller steers at
+    const [u, v] = px(N2.lookahead[0], N2.lookahead[1]);
+    cx.fillStyle = "#ff0"; cx.strokeStyle = "#000"; cx.lineWidth = 2; cx.beginPath(); cx.arc(u, v, 5, 0, 7); cx.fill(); cx.stroke();
+  }
+  const pose = NAV && NAV.instruction && NAV.instruction.pose;
+  if (pose) {
+    const [u, v] = px(pose[0], pose[1]), a = -pose[2];
+    cx.save(); cx.translate(u, v); cx.rotate(a);
+    cx.fillStyle = "#0f0"; cx.strokeStyle = "#000"; cx.lineWidth = 2;
+    cx.beginPath(); cx.moveTo(14, 0); cx.lineTo(-9, -8); cx.lineTo(-4, 0); cx.lineTo(-9, 8); cx.closePath();
+    cx.fill(); cx.stroke(); cx.restore();
+  }
+}
+function showNav(){
+  const i = NAV && NAV.instruction;
+  $("navcard").hidden = !NAV || !NAV.running;
+  const loc = $("loc");
+  loc.textContent = !NAV || !NAV.running ? "navigator not running" : (i.status || "-");
+  loc.style.background = LOC_COLOURS[i && i.status] || "#555";
+  if (!i) return;
+  $("naverr").textContent = i.error || "";
+  const sel = $("dest");
+  if (document.activeElement !== sel) sel.value = [...sel.options].some(o => o.value === i.goal) ? i.goal : "";
+  if (!i.goal) { $("turn").textContent = "Choose a destination"; $("togo").textContent = ""; return; }
+  $("turn").textContent = i.in == null ? i.next : "In " + Math.round(i.in) + " m " + i.next;
+  $("togo").textContent = i.to_go == null ? "Destination " + i.goal : "Destination " + i.goal + ": " + Math.round(i.to_go) + " m to go";
+}
+async function pollNav(){
+  try { NAV = await (await fetch("/nav.json", {cache:"no-store", signal:AbortSignal.timeout(1000)})).json(); }
+  catch (e) { NAV = null; }
+  if (MAP && !MAP.graph && NAV && NAV.running) loadMap();
+  showNav(); draw();
+  setTimeout(pollNav, 500);
+}
+IMG.onload = draw;
+window.addEventListener("resize", draw);
+$("dest").onchange = e => post("/goal", e.target.value);
+$("go").onclick = () => post("/go");
+$("stop").onclick = () => post("/stop");
+cv.onclick = e => {
+  if (!MAP || !MAP.graph) return;
+  const r = cv.getBoundingClientRect(), [x, y] = toMap(e.clientX - r.left, e.clientY - r.top);
+  for (const [n, p] of Object.entries(MAP.graph.nodes))
+    if (Math.hypot(p[0] - x, p[1] - y) < 6) { $("dest").value = n; return post("/goal", n); }
+  $("dest").value = "";
+  post("/goal", x.toFixed(1) + "," + y.toFixed(1));
+};
+loadMap(); pollNav();
+</script>
+</html>

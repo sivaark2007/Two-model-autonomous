@@ -1,0 +1,7 @@
+{
+  "note": "First test route: the loop round block 49. Start on the west road going north, three right turns, end on the south road. THE LENGTHS ARE GUESSES from a photo of the campus model: replace the points with measured map positions (metres, map frame), or use the map's waypoint file instead (see behaviour_planner.py).",
+  "line": "road_middle",
+  "road_width": 6.8,
+  "corner_radius": 6.0,
+  "points": [[0.0, 0.0], [0.0, 75.0], [100.0, 75.0], [100.0, -45.0], [25.0, -45.0]]
+}

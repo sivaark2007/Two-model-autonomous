@@ -1,0 +1,56 @@
+# x86_64 laptop/desktop image (needs an NVIDIA GPU, driver >= 570).
+# ZED SDK 5.6 for x86 is built for CUDA 12.8 + TensorRT 10.9, so this image uses those.
+FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+    PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    APP_DIR=/app
+
+ARG TRT_VERSION=10.9.0.34-1+cuda12.8
+
+# ---- base tools + TensorRT 10.9 (from the CUDA apt repo already set up in the base image) ----
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl wget gnupg2 lsb-release ca-certificates software-properties-common \
+        python3-pip python3-dev git zstd less udev sudo apt-transport-https \
+        libgl1 libglib2.0-0 x11-apps \
+        libnvinfer10=${TRT_VERSION} libnvinfer-plugin10=${TRT_VERSION} \
+        libnvonnxparsers10=${TRT_VERSION} python3-libnvinfer=${TRT_VERSION} \
+    && apt-mark hold libnvinfer10 libnvinfer-plugin10 libnvonnxparsers10 python3-libnvinfer \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- ROS 2 Humble (ros-base + rviz2) ----
+RUN curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu jammy main" > /etc/apt/sources.list.d/ros2.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+        ros-humble-ros-base ros-humble-rviz2 ros-humble-tf2-ros ros-humble-tf2-ros-py \
+        ros-humble-nav-msgs ros-humble-visualization-msgs ros-humble-launch-ros \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- Python deps ----
+RUN python3 -m pip install --upgrade "pip<25" setuptools wheel \
+    && python3 -m pip install numpy==1.26.4 \
+    && python3 -m pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128 \
+    && python3 -m pip install ultralytics==8.4.231 \
+    && python3 -m pip install numpy==1.26.4
+
+# ---- ZED SDK 5.6 (with Python API pyzed) ----
+RUN apt-get update && apt-get install -y --no-install-recommends file \
+    && wget -q -O /tmp/zed.run https://download.stereolabs.com/zedsdk/5.6/cu12/ubuntu22 \
+    && chmod +x /tmp/zed.run \
+    && /tmp/zed.run -- silent skip_tools skip_cuda \
+    && rm -f /tmp/zed.run \
+    && (python3 -c "import pyzed.sl" || (cd /usr/local/zed && python3 get_python_api.py)) \
+    && python3 -m pip install numpy==1.26.4 \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- app ----
+WORKDIR /app
+COPY models/ /app/models/
+COPY scripts/ /app/scripts/
+COPY rviz/ /app/rviz/
+COPY docker/ /app/docker/
+RUN chmod +x /app/docker/entrypoint.sh \
+    && echo "source /opt/ros/humble/setup.bash" >> /root/.bashrc
+
+ENTRYPOINT ["/app/docker/entrypoint.sh"]

@@ -1,0 +1,5 @@
+svo/
+**/*.svo
+**/*.svo2
+**/__pycache__/
+*.bak

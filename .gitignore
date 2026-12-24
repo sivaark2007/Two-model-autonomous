@@ -1,0 +1,28 @@
+# Python caches
+__pycache__/
+*.pyc
+
+# TensorRT engines: built for one GPU, rebuilt from models/onnx automatically
+models/*.engine
+
+# recordings, videos and test output
+svo/
+*.svo
+*.svo2
+*.mp4
+lane_out/
+tests/out/
+
+# maps and databases (large; keep them in ~/maps on the Jetson)
+*.db
+
+# backups
+*.bak
+
+# local-only: ZED area-memory files (230 MB), my backups, diagnostics, editor/tool state
+maps_zed/
+backups/
+.claude/
+.pytest_cache/
+*.area
+navigation/ZED_Diagnostic_Results.json

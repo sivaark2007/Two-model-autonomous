@@ -1,0 +1,16 @@
+<!--
+  To-pose tree for the buggy: replan every 2 s; if a replan fails keep following the last good path
+  (ForceSuccess) instead of aborting the goal. No spin/backup recoveries (car-like vehicle).
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="NavigateWithReplanning">
+      <RateController hz="0.5">
+        <ForceSuccess>
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+        </ForceSuccess>
+      </RateController>
+      <FollowPath path="{path}" controller_id="FollowPath"/>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>

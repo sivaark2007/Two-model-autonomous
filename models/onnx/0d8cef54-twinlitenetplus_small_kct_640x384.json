@@ -1,0 +1,65 @@
+{
+ "onnx": "twinlitenetplus_small_kct_640x384.onnx",
+ "weights": "C:\\KCT_Lane_Finetuning\\checkpoints\\small_kct\\best.pth",
+ "opset": 17,
+ "size_bytes": 545263,
+ "sha256": "0d6536a364f8a9770506dd65bfa8c570c1014834149c9f97a2f33f2aba576c3a",
+ "inputs": [
+  [
+   "images",
+   [
+    1,
+    3,
+    384,
+    640
+   ]
+  ]
+ ],
+ "outputs": [
+  [
+   "drivable",
+   [
+    1,
+    2,
+    384,
+    640
+   ]
+  ],
+  [
+   "lanes",
+   [
+    1,
+    2,
+    384,
+    640
+   ]
+  ]
+ ],
+ "ops": [
+  "Add",
+  "AveragePool",
+  "BatchNormalization",
+  "Concat",
+  "Constant",
+  "ConstantOfShape",
+  "Conv",
+  "ConvTranspose",
+  "Expand",
+  "MatMul",
+  "Mul",
+  "PRelu",
+  "Reshape",
+  "Sigmoid",
+  "Softmax",
+  "Tile",
+  "Transpose",
+  "Unsqueeze"
+ ],
+ "checker": "passed",
+ "ort_vs_torch_max_abs_logit_diff": 0.0001678466796875,
+ "mask_agreement_min": {
+  "drivable": 0.9999959309895833,
+  "lanes": 1.0
+ },
+ "test_images": 15
+}

@@ -1,0 +1,40 @@
+# Use ./run.sh rather than calling this directly: it sets PLATFORM, the display and the SVO paths.
+services:
+  perception:
+    image: autonomous-perception:${PLATFORM:-jetson}
+    pull_policy: build        # always build locally, never try Docker Hub
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.${PLATFORM:-jetson}
+    runtime: nvidia
+    privileged: true          # USB access to the ZED camera
+    network_mode: host        # ROS 2 topics visible to the host / other machines
+    ipc: host
+    stdin_open: true
+    tty: true
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - QT_X11_NO_MITSHM=1
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
+      - MODE=${MODE:-live}
+      - SVO_FILE=${SVO_FILE:-}
+      - RVIZ=${RVIZ:-true}
+      - WINDOW=${WINDOW:-auto}     # picture window of the live / svo scripts: auto | true | false
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - /dev:/dev
+      - ./scripts:/app/scripts:ro            # edit scripts without rebuilding
+      - ./rviz:/app/rviz:ro
+      - ./models:/app/models:ro              # networks (onnx) and shipped engines: a new model needs no image rebuild
+      - ./docker:/app/docker:ro
+      - ${SVO_DIR:-./svo}:/data/svo:ro
+      - engines:/engines                     # TensorRT engines, built once per GPU
+      - ${ZED_SETTINGS:-zed-settings}:/usr/local/zed/settings     # camera calibration
+      - ${ZED_RESOURCES:-zed-resources}:/usr/local/zed/resources  # optimized NEURAL depth models
+
+volumes:
+  engines:
+  zed-settings:
+  zed-resources:

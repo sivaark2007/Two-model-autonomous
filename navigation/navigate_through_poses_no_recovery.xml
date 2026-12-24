@@ -1,0 +1,19 @@
+<!--
+  Through-poses tree for the buggy: replan every 3 s (a failed replan keeps the last path), drop passed goals, no spin/backup recoveries
+  (car-like vehicle cannot turn in place). The default Nav2 tree requires the "spin" behavior.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="NavigateWithReplanning">
+      <RateController hz="0.333">
+        <Sequence>
+          <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="1.0"/>
+          <ForceSuccess>
+            <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
+          </ForceSuccess>
+        </Sequence>
+      </RateController>
+      <FollowPath path="{path}" controller_id="FollowPath"/>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>
