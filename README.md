@@ -108,7 +108,7 @@ for the laptop GPU (several minutes, one time only). After that it starts quickl
 ---
 
 ## Windows
-See [docs/WINDOWS.md](docs/WINDOWS.md): tests and simulations natively, the full stack through WSL2 + Docker.
+See [docs/WINDOWS.md](docs/WINDOWS.md): live mode (no map) through WSL2 + Docker.
 
 ## Jetson notes
 * One-time: `sudo usermod -aG docker $USER`, then log out/in (or reboot).
